@@ -50,12 +50,14 @@ def create_app(config_class=Config):
     from app.routes.cursos_routes import cursos_bp
     from app.routes.inscricoes_routes import inscricoes_bp
     from app.routes.locais_routes import locais_bp
+    from app.routes.atividades_routes import atividades_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(visitantes_bp)
     app.register_blueprint(cursos_bp)
     app.register_blueprint(inscricoes_bp)
     app.register_blueprint(locais_bp)
+    app.register_blueprint(atividades_bp)
 
     # TODO (Grupo): registrar aqui os blueprints de cada módulo:
     # from app.routes.cursos_routes import cursos_bp
