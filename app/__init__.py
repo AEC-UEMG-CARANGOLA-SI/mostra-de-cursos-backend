@@ -47,9 +47,15 @@ def create_app(config_class=Config):
     # Registro de Blueprints
     from app.routes.auth_routes import auth_bp
     from app.routes.visitantes_routes import visitantes_bp
+    from app.routes.cursos_routes import cursos_bp
+    from app.routes.inscricoes_routes import inscricoes_bp
+    from app.routes.locais_routes import locais_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(visitantes_bp)
+    app.register_blueprint(cursos_bp)
+    app.register_blueprint(inscricoes_bp)
+    app.register_blueprint(locais_bp)
 
     # TODO (Grupo): registrar aqui os blueprints de cada módulo:
     # from app.routes.cursos_routes import cursos_bp
