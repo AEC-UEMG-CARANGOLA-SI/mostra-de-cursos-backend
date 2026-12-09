@@ -5,7 +5,11 @@ from sqlalchemy.exc import IntegrityError
 
 from app import db
 from app.models import Atividade, Curso
-from app.schemas.curso_schema import CursoSchema
+from app.schemas.curso_schema import (
+    MODALIDADES_VALIDAS,
+    TURNOS_VALIDOS,
+    CursoSchema,
+)
 
 cursos_bp = Blueprint("cursos", __name__, url_prefix="/api/cursos")
 curso_schema = CursoSchema()
@@ -51,7 +55,42 @@ def listar_cursos():
                 type: string
                 format: date-time
     """
-    cursos = db.session.scalars(db.select(Curso).order_by(Curso.id)).all()
+    modalidade = request.args.get("modalidade", type=str)
+    turno = request.args.get("turno", type=str)
+    nome = request.args.get("nome", type=str)
+
+    query = db.select(Curso)
+
+    if modalidade is not None and modalidade.strip():
+        modalidade_norm = modalidade.strip().lower()
+        if modalidade_norm not in MODALIDADES_VALIDAS:
+            return jsonify({
+                "erro": "Dados inválidos",
+                "detalhes": {
+                    "modalidade": [
+                        f"Deve ser um dos valores: {', '.join(MODALIDADES_VALIDAS)}."
+                    ]
+                },
+            }), 400
+        query = query.where(Curso.modalidade == modalidade_norm)
+
+    if turno is not None and turno.strip():
+        turno_norm = turno.strip().lower()
+        if turno_norm not in TURNOS_VALIDOS:
+            return jsonify({
+                "erro": "Dados inválidos",
+                "detalhes": {
+                    "turno": [
+                        f"Deve ser um dos valores: {', '.join(TURNOS_VALIDOS)}."
+                    ]
+                },
+            }), 400
+        query = query.where(Curso.turno == turno_norm)
+
+    if nome is not None and nome.strip():
+        query = query.where(Curso.nome.ilike(f"%{nome.strip()}%"))
+
+    cursos = db.session.scalars(query.order_by(Curso.id)).all()
     return jsonify(cursos_schema.dump(cursos)), 200
 
 
