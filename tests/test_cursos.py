@@ -54,6 +54,61 @@ def test_listar_cursos_publico(client, db_session):
     assert dados[1]["descricao"] is None
 
 
+def test_listar_cursos_filtro_por_modalidade_e_turno(client, db_session):
+    _criar_curso_exemplo(
+        db_session,
+        nome="Sistemas de Informação",
+        modalidade="presencial",
+        turno="noturno",
+    )
+    _criar_curso_exemplo(
+        db_session,
+        nome="Administração",
+        modalidade="ead",
+        turno="matutino",
+    )
+    _criar_curso_exemplo(
+        db_session,
+        nome="Pedagogia",
+        modalidade="presencial",
+        turno="matutino",
+    )
+
+    resp_modalidade = client.get("/api/cursos?modalidade=ead")
+    assert resp_modalidade.status_code == 200
+    assert [c["nome"] for c in resp_modalidade.get_json()] == ["Administração"]
+
+    resp_turno = client.get("/api/cursos?turno=matutino")
+    assert resp_turno.status_code == 200
+    assert [c["nome"] for c in resp_turno.get_json()] == ["Administração", "Pedagogia"]
+
+    resp_combinado = client.get("/api/cursos?modalidade=presencial&turno=matutino")
+    assert resp_combinado.status_code == 200
+    assert [c["nome"] for c in resp_combinado.get_json()] == ["Pedagogia"]
+
+
+def test_listar_cursos_filtro_por_nome_parcial(client, db_session):
+    _criar_curso_exemplo(db_session, nome="Sistemas de Informação")
+    _criar_curso_exemplo(db_session, nome="Engenharia de Software")
+
+    resp = client.get("/api/cursos?nome=sistemas")
+
+    assert resp.status_code == 200
+    dados = resp.get_json()
+    assert len(dados) == 1
+    assert dados[0]["nome"] == "Sistemas de Informação"
+
+
+def test_listar_cursos_filtros_invalidos_retornam_400(client):
+    resp_modalidade = client.get("/api/cursos?modalidade=hibrido")
+    assert resp_modalidade.status_code == 400
+    assert "modalidade" in resp_modalidade.get_json()["detalhes"]
+
+    resp_turno = client.get("/api/cursos?turno=integral")
+    assert resp_turno.status_code == 400
+    assert "turno" in resp_turno.get_json()["detalhes"]
+
+
 # --- GET /api/cursos/<id> ---
 
 
@@ -417,6 +472,9 @@ def test_swagger_documenta_rotas_de_cursos(client):
     assert "/api/cursos" in paths
     assert "get" in paths["/api/cursos"]
     assert "post" in paths["/api/cursos"]
+
+    param_names = {p["name"] for p in paths["/api/cursos"]["get"].get("parameters", [])}
+    assert {"modalidade", "turno", "nome"}.issubset(param_names)
 
     assert "/api/cursos/{curso_id}" in paths
     assert "get" in paths["/api/cursos/{curso_id}"]
