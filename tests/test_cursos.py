@@ -54,6 +54,61 @@ def test_listar_cursos_publico(client, db_session):
     assert dados[1]["descricao"] is None
 
 
+def test_listar_cursos_filtro_por_modalidade_e_turno(client, db_session):
+    _criar_curso_exemplo(
+        db_session,
+        nome="Sistemas de Informação",
+        modalidade="presencial",
+        turno="noturno",
+    )
+    _criar_curso_exemplo(
+        db_session,
+        nome="Administração",
+        modalidade="ead",
+        turno="matutino",
+    )
+    _criar_curso_exemplo(
+        db_session,
+        nome="Pedagogia",
+        modalidade="presencial",
+        turno="matutino",
+    )
+
+    resp_modalidade = client.get("/api/cursos?modalidade=ead")
+    assert resp_modalidade.status_code == 200
+    assert [c["nome"] for c in resp_modalidade.get_json()] == ["Administração"]
+
+    resp_turno = client.get("/api/cursos?turno=matutino")
+    assert resp_turno.status_code == 200
+    assert [c["nome"] for c in resp_turno.get_json()] == ["Administração", "Pedagogia"]
+
+    resp_combinado = client.get("/api/cursos?modalidade=presencial&turno=matutino")
+    assert resp_combinado.status_code == 200
+    assert [c["nome"] for c in resp_combinado.get_json()] == ["Pedagogia"]
+
+
+def test_listar_cursos_filtro_por_nome_parcial(client, db_session):
+    _criar_curso_exemplo(db_session, nome="Sistemas de Informação")
+    _criar_curso_exemplo(db_session, nome="Engenharia de Software")
+
+    resp = client.get("/api/cursos?nome=sistemas")
+
+    assert resp.status_code == 200
+    dados = resp.get_json()
+    assert len(dados) == 1
+    assert dados[0]["nome"] == "Sistemas de Informação"
+
+
+def test_listar_cursos_filtros_invalidos_retornam_400(client):
+    resp_modalidade = client.get("/api/cursos?modalidade=hibrido")
+    assert resp_modalidade.status_code == 400
+    assert "modalidade" in resp_modalidade.get_json()["detalhes"]
+
+    resp_turno = client.get("/api/cursos?turno=integral")
+    assert resp_turno.status_code == 400
+    assert "turno" in resp_turno.get_json()["detalhes"]
+
+
 # --- GET /api/cursos/<id> ---
 
 
@@ -403,6 +458,100 @@ def test_deletar_curso_com_atividades_vinculadas_retorna_409(
     assert "erro" in resp.get_json()
 
 
+# --- Casos de borda (validação e autenticação) ---
+
+
+def test_criar_curso_remove_espacos_nas_bordas(client, admin_token_headers):
+    payload = {
+        "nome": "  Ciência da Computação  ",
+        "modalidade": "presencial",
+        "turno": "noturno",
+        "coordenador": "  Prof. Carlos Lima  ",
+    }
+
+    resp = client.post("/api/cursos", json=payload, headers=admin_token_headers)
+
+    assert resp.status_code == 201
+    dados = resp.get_json()
+    assert dados["nome"] == "Ciência da Computação"
+    assert dados["coordenador"] == "Prof. Carlos Lima"
+
+
+def test_criar_curso_campo_desconhecido_e_limite_caracteres_retorna_400(
+    client, admin_token_headers
+):
+    resp_extra = client.post(
+        "/api/cursos",
+        json={
+            "nome": "Direito",
+            "modalidade": "presencial",
+            "turno": "noturno",
+            "coordenador": "Coordenação Direito",
+            "campo_inexistente": "valor",
+        },
+        headers=admin_token_headers,
+    )
+    assert resp_extra.status_code == 400
+    assert "campo_inexistente" in resp_extra.get_json()["detalhes"]
+
+    resp_longo = client.post(
+        "/api/cursos",
+        json={
+            "nome": "A" * 151,
+            "modalidade": "presencial",
+            "turno": "noturno",
+            "coordenador": "Coordenação",
+        },
+        headers=admin_token_headers,
+    )
+    assert resp_longo.status_code == 400
+    assert "nome" in resp_longo.get_json()["detalhes"]
+
+
+def test_criar_curso_payload_nao_json_retorna_400(client, admin_token_headers):
+    resp = client.post(
+        "/api/cursos",
+        data="texto-invalido",
+        content_type="text/plain",
+        headers=admin_token_headers,
+    )
+
+    assert resp.status_code == 400
+    assert resp.get_json()["erro"] == "Dados inválidos"
+
+
+def test_criar_curso_token_invalido_retorna_422(client):
+    resp = client.post(
+        "/api/cursos",
+        json={
+            "nome": "Física",
+            "modalidade": "presencial",
+            "turno": "matutino",
+            "coordenador": "Coordenação Física",
+        },
+        headers={"Authorization": "Bearer token-invalido"},
+    )
+
+    assert resp.status_code == 422
+
+
+def test_atualizar_curso_patch_mantem_proprio_nome_e_limpa_descricao(
+    client, db_session, admin_token_headers
+):
+    curso = _criar_curso_exemplo(db_session, nome="Sistemas de Informação")
+
+    resp = client.patch(
+        f"/api/cursos/{curso.id}",
+        json={"nome": "Sistemas de Informação", "descricao": None},
+        headers=admin_token_headers,
+    )
+
+    assert resp.status_code == 200
+    dados = resp.get_json()
+    assert dados["nome"] == "Sistemas de Informação"
+    assert dados["descricao"] is None
+
+
 # --- Swagger / Flasgger ---
 
 
@@ -417,6 +566,9 @@ def test_swagger_documenta_rotas_de_cursos(client):
     assert "/api/cursos" in paths
     assert "get" in paths["/api/cursos"]
     assert "post" in paths["/api/cursos"]
+
+    param_names = {p["name"] for p in paths["/api/cursos"]["get"].get("parameters", [])}
+    assert {"modalidade", "turno", "nome"}.issubset(param_names)
 
     assert "/api/cursos/{curso_id}" in paths
     assert "get" in paths["/api/cursos/{curso_id}"]
