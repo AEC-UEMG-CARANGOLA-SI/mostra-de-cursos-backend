@@ -63,10 +63,28 @@ def _possui_atividades_vinculadas(curso_id):
 @cursos_bp.get("")
 def listar_cursos():
     """
-    Lista todos os cursos cadastrados.
+    Lista todos os cursos cadastrados, com filtros opcionais.
     ---
     tags:
       - Cursos
+    parameters:
+      - in: query
+        name: modalidade
+        type: string
+        enum: [presencial, ead]
+        required: false
+        description: Filtra cursos pela modalidade
+      - in: query
+        name: turno
+        type: string
+        enum: [matutino, vespertino, noturno]
+        required: false
+        description: Filtra cursos pelo turno
+      - in: query
+        name: nome
+        type: string
+        required: false
+        description: Filtra cursos por correspondência parcial no nome (case-insensitive)
     responses:
       200:
         description: Lista de cursos retornada com sucesso
@@ -98,6 +116,16 @@ def listar_cursos():
               created_at:
                 type: string
                 format: date-time
+      400:
+        description: Parâmetro de filtro inválido
+        schema:
+          type: object
+          properties:
+            erro:
+              type: string
+              example: Dados inválidos
+            detalhes:
+              type: object
     """
     modalidade = request.args.get("modalidade", type=str)
     turno = request.args.get("turno", type=str)
@@ -232,12 +260,52 @@ def criar_curso():
     responses:
       201:
         description: Curso criado com sucesso
+        schema:
+          type: object
+          properties:
+            id:
+              type: integer
+              example: 1
+            nome:
+              type: string
+              example: Sistemas de Informação
+            modalidade:
+              type: string
+              enum: [presencial, ead]
+              example: presencial
+            turno:
+              type: string
+              enum: [matutino, vespertino, noturno]
+              example: noturno
+            coordenador:
+              type: string
+              example: Coordenação SI - Carangola
+            descricao:
+              type: string
+              example: Bacharelado voltado ao desenvolvimento de software e gestão de TI.
+            created_at:
+              type: string
+              format: date-time
       400:
         description: Dados inválidos
+        schema:
+          type: object
+          properties:
+            erro:
+              type: string
+              example: Dados inválidos
+            detalhes:
+              type: object
       401:
         description: Token JWT ausente ou inválido
       409:
         description: Já existe um curso cadastrado com esse nome
+        schema:
+          type: object
+          properties:
+            erro:
+              type: string
+              example: Já existe um curso cadastrado com esse nome.
     """
     dados, erro = _carregar_payload_curso()
     if erro:
@@ -433,12 +501,30 @@ def deletar_curso(curso_id):
     responses:
       200:
         description: Curso removido com sucesso
+        schema:
+          type: object
+          properties:
+            mensagem:
+              type: string
+              example: Curso removido com sucesso.
       401:
         description: Token JWT ausente ou inválido
       404:
         description: Curso não encontrado
+        schema:
+          type: object
+          properties:
+            erro:
+              type: string
+              example: Curso não encontrado.
       409:
         description: Não é possível remover um curso que possua atividades vinculadas
+        schema:
+          type: object
+          properties:
+            erro:
+              type: string
+              example: Não é possível remover um curso que possui atividades vinculadas.
     """
     curso = db.session.get(Curso, curso_id)
     if not curso:
