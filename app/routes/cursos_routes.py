@@ -15,6 +15,50 @@ cursos_bp = Blueprint("cursos", __name__, url_prefix="/api/cursos")
 curso_schema = CursoSchema()
 cursos_schema = CursoSchema(many=True)
 
+ERRO_CURSO_NAO_ENCONTRADO = "Curso não encontrado."
+ERRO_NOME_DUPLICADO = "Já existe um curso cadastrado com esse nome."
+ERRO_ATIVIDADES_VINCULADAS = (
+    "Não é possível remover um curso que possui atividades vinculadas."
+)
+
+
+def _carregar_payload_curso(partial=False):
+    payload = request.get_json(silent=True)
+    if payload is None:
+        payload = {}
+
+    try:
+        dados = curso_schema.load(payload, partial=partial)
+    except ValidationError as err:
+        return None, (jsonify({"erro": "Dados inválidos", "detalhes": err.messages}), 400)
+
+    if partial and not dados:
+        return None, (
+            jsonify({
+                "erro": "Dados inválidos",
+                "detalhes": {"_schema": ["Informe ao menos um campo para atualização."]},
+            }),
+            400,
+        )
+
+    return dados, None
+
+
+def _existe_curso_com_nome(nome, ignorar_id=None):
+    curso_existente = db.session.scalar(db.select(Curso).filter_by(nome=nome))
+    if not curso_existente:
+        return False
+    return ignorar_id is None or curso_existente.id != ignorar_id
+
+
+def _possui_atividades_vinculadas(curso_id):
+    return (
+        db.session.scalar(
+            db.select(Atividade.id).filter_by(curso_id=curso_id).limit(1)
+        )
+        is not None
+    )
+
 
 @cursos_bp.get("")
 def listar_cursos():
@@ -141,7 +185,7 @@ def buscar_curso(curso_id):
     """
     curso = db.session.get(Curso, curso_id)
     if not curso:
-        return jsonify({"erro": "Curso não encontrado."}), 404
+        return jsonify({"erro": ERRO_CURSO_NAO_ENCONTRADO}), 404
 
     return jsonify(curso_schema.dump(curso)), 200
 
@@ -195,18 +239,12 @@ def criar_curso():
       409:
         description: Já existe um curso cadastrado com esse nome
     """
-    payload = request.get_json(silent=True)
-    if payload is None:
-        payload = {}
+    dados, erro = _carregar_payload_curso()
+    if erro:
+        return erro
 
-    try:
-        dados = curso_schema.load(payload)
-    except ValidationError as err:
-        return jsonify({"erro": "Dados inválidos", "detalhes": err.messages}), 400
-
-    curso_existente = db.session.scalar(db.select(Curso).filter_by(nome=dados["nome"]))
-    if curso_existente:
-        return jsonify({"erro": "Já existe um curso cadastrado com esse nome."}), 409
+    if _existe_curso_com_nome(dados["nome"]):
+        return jsonify({"erro": ERRO_NOME_DUPLICADO}), 409
 
     curso = Curso(**dados)
     db.session.add(curso)
@@ -215,7 +253,7 @@ def criar_curso():
         db.session.commit()
     except IntegrityError:
         db.session.rollback()
-        return jsonify({"erro": "Já existe um curso cadastrado com esse nome."}), 409
+        return jsonify({"erro": ERRO_NOME_DUPLICADO}), 409
 
     return jsonify(curso_schema.dump(curso)), 201
 
@@ -278,20 +316,14 @@ def atualizar_curso(curso_id):
     """
     curso = db.session.get(Curso, curso_id)
     if not curso:
-        return jsonify({"erro": "Curso não encontrado."}), 404
+        return jsonify({"erro": ERRO_CURSO_NAO_ENCONTRADO}), 404
 
-    payload = request.get_json(silent=True)
-    if payload is None:
-        payload = {}
+    dados, erro = _carregar_payload_curso()
+    if erro:
+        return erro
 
-    try:
-        dados = curso_schema.load(payload)
-    except ValidationError as err:
-        return jsonify({"erro": "Dados inválidos", "detalhes": err.messages}), 400
-
-    curso_existente = db.session.scalar(db.select(Curso).filter_by(nome=dados["nome"]))
-    if curso_existente and curso_existente.id != curso.id:
-        return jsonify({"erro": "Já existe um curso cadastrado com esse nome."}), 409
+    if _existe_curso_com_nome(dados["nome"], ignorar_id=curso.id):
+        return jsonify({"erro": ERRO_NOME_DUPLICADO}), 409
 
     curso.nome = dados["nome"]
     curso.modalidade = dados["modalidade"]
@@ -303,7 +335,7 @@ def atualizar_curso(curso_id):
         db.session.commit()
     except IntegrityError:
         db.session.rollback()
-        return jsonify({"erro": "Já existe um curso cadastrado com esse nome."}), 409
+        return jsonify({"erro": ERRO_NOME_DUPLICADO}), 409
 
     return jsonify(curso_schema.dump(curso)), 200
 
@@ -361,27 +393,14 @@ def atualizar_curso_parcial(curso_id):
     """
     curso = db.session.get(Curso, curso_id)
     if not curso:
-        return jsonify({"erro": "Curso não encontrado."}), 404
+        return jsonify({"erro": ERRO_CURSO_NAO_ENCONTRADO}), 404
 
-    payload = request.get_json(silent=True)
-    if payload is None:
-        payload = {}
+    dados, erro = _carregar_payload_curso(partial=True)
+    if erro:
+        return erro
 
-    try:
-        dados = curso_schema.load(payload, partial=True)
-    except ValidationError as err:
-        return jsonify({"erro": "Dados inválidos", "detalhes": err.messages}), 400
-
-    if not dados:
-        return jsonify({
-            "erro": "Dados inválidos",
-            "detalhes": {"_schema": ["Informe ao menos um campo para atualização."]},
-        }), 400
-
-    if "nome" in dados:
-        curso_existente = db.session.scalar(db.select(Curso).filter_by(nome=dados["nome"]))
-        if curso_existente and curso_existente.id != curso.id:
-            return jsonify({"erro": "Já existe um curso cadastrado com esse nome."}), 409
+    if "nome" in dados and _existe_curso_com_nome(dados["nome"], ignorar_id=curso.id):
+        return jsonify({"erro": ERRO_NOME_DUPLICADO}), 409
 
     for campo, valor in dados.items():
         setattr(curso, campo, valor)
@@ -390,7 +409,7 @@ def atualizar_curso_parcial(curso_id):
         db.session.commit()
     except IntegrityError:
         db.session.rollback()
-        return jsonify({"erro": "Já existe um curso cadastrado com esse nome."}), 409
+        return jsonify({"erro": ERRO_NOME_DUPLICADO}), 409
 
     return jsonify(curso_schema.dump(curso)), 200
 
@@ -423,26 +442,16 @@ def deletar_curso(curso_id):
     """
     curso = db.session.get(Curso, curso_id)
     if not curso:
-        return jsonify({"erro": "Curso não encontrado."}), 404
+        return jsonify({"erro": ERRO_CURSO_NAO_ENCONTRADO}), 404
 
-    possui_atividades = (
-        db.session.scalar(
-            db.select(Atividade.id).filter_by(curso_id=curso.id).limit(1)
-        )
-        is not None
-    )
-    if possui_atividades:
-        return jsonify({
-            "erro": "Não é possível remover um curso que possui atividades vinculadas."
-        }), 409
+    if _possui_atividades_vinculadas(curso.id):
+        return jsonify({"erro": ERRO_ATIVIDADES_VINCULADAS}), 409
 
     try:
         db.session.delete(curso)
         db.session.commit()
     except IntegrityError:
         db.session.rollback()
-        return jsonify({
-            "erro": "Não é possível remover um curso que possui atividades vinculadas."
-        }), 409
+        return jsonify({"erro": ERRO_ATIVIDADES_VINCULADAS}), 409
 
     return jsonify({"mensagem": "Curso removido com sucesso."}), 200
